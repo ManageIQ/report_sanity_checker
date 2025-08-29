@@ -3,7 +3,7 @@ require_relative "report_sanity_checker/table"
 
 class ReportSanityChecker
   attr_accessor :patterns
-  # report with column information
+  # print out column information for report
   attr_accessor :column_report
   # run each report to ensure it works
   attr_accessor :run_it
@@ -12,9 +12,9 @@ class ReportSanityChecker
 
   attr_accessor :columns
 
-  #                 0      1        2       3     4      5      6    7      8
-  HEADERS      = %w(column relation virtual sql   src    alias  sort hidden cond)
-  HEADERS_SHOW =   [true,  false,   true,   true, false, false, true, true, true]
+  #                 0              1       2     3      4      5    6      7
+  HEADERS      = %w(column virtual sql   src    alias  sort hidden cond)
+  HEADERS_SHOW =   [true,   true,   true, true, true, true, true, true]
 
   def initialize
     @column_report = true
@@ -357,7 +357,7 @@ class ReportSanityChecker
       sql_support = klass ? f.try(:attribute_supported_by_sql?) ? "sql" : "ruby" : "?"
 
       # Create row values and add to table
-      values = [col, "", va, sql_support, col_src, is_alias, in_sort, in_col, in_miq]
+      values = [col, va, sql_support, col_src, is_alias, in_sort, in_col, in_miq]
       visible_values = values.each_with_index.select { |_, i| HEADERS_SHOW[i] }.map(&:first)
       table << visible_values
     end
