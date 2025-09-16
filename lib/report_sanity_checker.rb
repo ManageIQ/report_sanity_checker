@@ -1,7 +1,10 @@
 require_relative "report_sanity_checker/version"
 require_relative "report_sanity_checker/table"
 
+require 'optparse'
+
 class ReportSanityChecker
+  # file and directories to check
   attr_accessor :patterns
   # print out column information for report
   attr_accessor :column_report
@@ -9,34 +12,47 @@ class ReportSanityChecker
   attr_accessor :run_it
   # print sql for each report
   attr_accessor :print_sql
-
+  attr_accessor :limit
+  attr_accessor :verbose
+  # columns to show in column report (not currently used)
   attr_accessor :columns
 
-  #                 0              1       2     3      4      5    6      7
-  HEADERS      = %w(column virtual sql   src    alias  sort hidden cond)
-  HEADERS_SHOW =   [true,   true,   true, true, true, true, true, true]
+  #                 0      1       2     3      4     5      6
+  HEADERS      = %w(column virtual sql   src    sort  hidden cond)
+  HEADERS_SHOW =   [true,  true,   true, false, true, true,  true]
 
   def initialize
     @column_report = true
-    @run_it = false
-    @print_sql = false
     @limit = 1000
   end
 
   def parse(args)
-    # Note: views and reports are now in separate repos (manageiq and manageiq-ui-classic)
-    ActiveRecord::Base.logger = Logger.new(STDOUT) if args.delete("-v")
-    @run_it = args.delete("--run")
-    @print_sql = args.delete("--sql")
-
-    if args.include?("--help") || args.include?("-h")
-      puts "[RAILS_ROOT=x] [PROFILE=true]"
-      puts "report_sanity_checker [--run] [--sql] [--help] [directory|file]"
-      exit 1
+    options = OptionParser.new do |opts|
+      opts.program_name = "report_sanity_checker"
+      opts.version = "0.0.1"
+      opts.banner = "Usage: [RAILS_ROOT=x] [PROFILE=true] report_sanity_checker [options] [directory|file]"
+      opt(opts, self, ENV) do |o|
+        o.opt(:run_it,    "--run", "Run report")
+        o.opt(:print_sql, "--sql", "Print report sql")
+        o.opt(:limit,     "--limit INTEGER", "-l", "Limit the number of records returned")
+        # o.opt(:columns, "--columns STRING", "-c", "Comma separated list of columns to display")
+        o.opt(:verbose,   "--verbose", "Verbose output")
+        o.opt(nil,      "--help", "-h", "Print this help") { |_| usage(opts) }
+      end
     end
 
+    options.parse!(args)
+
+    ActiveRecord::Base.logger = Logger.new(STDOUT) if @verbose
+
+    usage(options) if args.empty?
     @patterns = args
     self
+  end
+
+  def usage(options)
+    puts options
+    exit 1
   end
 
   def filenames
@@ -118,6 +134,33 @@ class ReportSanityChecker
 
   private
 
+  ### CLI
+
+  class OptSetter
+    def initialize(opts, model, env)
+      @opts  = opts
+      @model = model
+      @env   = env # not thrilled, but will do for now
+    end
+
+    def opt(attr_name, *args, &block)
+      block ||= lambda { |v| @model.send("#{attr_name}=", v) } # default setter is name = value
+      # populate with ENV vars
+      if args[0] =~ /^ENV\[[:"']?([^'"]*)['"]\]/ && (value = @env[$1])
+        args.shift
+        block.call(value)
+      end
+      # show the default value
+      if attr_name && attr_name !~ /^pass/ && @model.respond_to?(attr_name) && (value = @model.send(attr_name))
+        args.last << " [#{value}]" # append default value to description
+      end
+      @opts.on(*args, &block)
+    end
+  end
+
+  def opt(opts, model, env)
+    yield OptSetter.new(opts, model, env)
+  end
 
   # a, b, c
 
@@ -245,29 +288,19 @@ class ReportSanityChecker
     User.with_user(User.super_admin) do
       # run it implies printing the sql
       if run_it
-        start_time = fetch_time = Time.now
-        count = 0
         if ENV["PROFILE"].to_s !~ /true/i
-        rslt = _generate_table(rpt, options)
-        puts_table_sql(rslt) if print_sql
-        fetch_time = Time.now
-        count = rslt.to_a.size
+          rslt, counts = _timed_generate_table(rpt, options, )
         else
-          puts bookend(rpt.name, gc: true) {
-            rslt = _generate_table(rpt, options)
-            puts_table_sql(rslt) if print_sql
-            fetch_time = Time.now
-            count = rslt.to_a.size
-          }
+          puts bookend(rpt.name, gc: true) do
+            rslt, counts = _timed_generate_table(rpt, options)
+          end
         end
-        end_time  = Time.now
-        fmt_all   = Time.at(end_time - start_time).utc.strftime("%H:%M:%S") # %U for ms
-        fmt_table = Time.at(fetch_time - start_time).utc.strftime("%H:%M:%S")
-        fmt_fetch = Time.at(end_time - fetch_time).utc.strftime("%H:%M:%S")
-        puts "", "report ran with #{count} rows in #{fmt_all}s. table: #{fmt_table}s, fetch: #{fmt_fetch}s"
+        fmt_all   = Time.at(counts[:all]).utc.strftime("%H:%M:%S") # %U for ms
+        fmt_table = Time.at(counts[:table]).utc.strftime("%H:%M:%S")
+        fmt_fetch = Time.at(counts[:fetch]).utc.strftime("%H:%M:%S")
+        puts "", "report ran with #{counts[:count]} rows in #{fmt_all}s. table: #{fmt_table}s, fetch: #{fmt_fetch}s"
       elsif print_sql
-        rslt = _generate_table(rpt, options)
-        puts_table_sql(rslt) if print_sql
+        rslt, _ = _generate_table(rpt, options, print_sql: true)
       end
     end
   rescue => e
@@ -275,7 +308,7 @@ class ReportSanityChecker
     puts e.backtrace
   end
 
-  # copy of MiqReport::Generator#_generate_table
+  # extracted from MiqReport::Generator#_generate_table
   def generate_table_method(rpt)
     if rpt.db == rpt.class.name # Build table based on data from passed in report object
       ["table_from_report", nil] # "build_table_from_report"
@@ -290,6 +323,25 @@ class ReportSanityChecker
     else
       ["basic", "generate_basic_results"]
     end
+  end
+
+  def _timed_generate_table(rpt, options, run_it: false, print_sql: false)
+    start_time = current_time
+    rslt       = _generate_table(rpt, options)
+    puts_table_sql(rslt) if print_sql
+    fetch_time = current_time
+
+    count      = rslt.to_a.size
+    end_time   = current_time
+
+    counts = {
+      :count => count,
+      :all   => end_time - start_time,
+      :table => fetch_time - start_time,
+      :fetch => end_time - fetch_time
+    }
+
+    [rslt, counts]
   end
 
   # copy of MiqReport::Generator#_generate_table
@@ -311,6 +363,10 @@ class ReportSanityChecker
     end
   end
 
+  def current_time
+    Process.clock_gettime(Process::CLOCK_MONOTONIC)
+  end
+
   def print_cols_to_table(table, rpt, cols, desc, includes_cols, cond_cols, display_cols)
     klass = rpt.db_class
     rpt_cols = Set.new(rpt.cols)
@@ -329,7 +385,6 @@ class ReportSanityChecker
       field_name = "#{class_names.join(".")}-#{col_name.downcase}"
 
       f = MiqExpression.parse_field_or_tag(field_name)
-      is_alias = col.include?(".") ? "alias" : nil
       col_src = in_rpt ? (in_inc ? "both" : "col") : (in_inc ? "includes" : "missing")
 
       STDERR.puts "problem houston: column #{col} should contain only lowercase letters" if col.match?(/[A-Z]/)
@@ -357,7 +412,7 @@ class ReportSanityChecker
       sql_support = klass ? f.try(:attribute_supported_by_sql?) ? "sql" : "ruby" : "?"
 
       # Create row values and add to table
-      values = [col, va, sql_support, col_src, is_alias, in_sort, in_col, in_miq]
+      values = [col, va, sql_support, col_src, in_sort, in_col, in_miq]
       visible_values = values.each_with_index.select { |_, i| HEADERS_SHOW[i] }.map(&:first)
       table << visible_values
     end
