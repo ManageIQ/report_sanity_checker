@@ -22,32 +22,34 @@ end
 # Add methods to MiqReport to support report_sanity_checker
 class MiqReport
   # Get condition columns from report conditions
+  # This is MiqExpression#fields as Array[column strings]
   def condition_columns
-    if (miq_cols = conditions.try(:fields))
-      # use fully qualified field names
-      Set.new(miq_cols.map { |c| ((c.associations||[]) + [c.column]).compact.join(".") })
-    else
-      Set.new
-    end
+    flds_to_strs_set(conditions&.fields)
+  end
+
+  # Get includes columns from report include
+  def includes_columns
+    flds_to_strs_set(includes_to_cols(db, include))
   end
 
   # Get display filter columns from report display_filter
   def display_filter_columns
-    if (miq_cols = display_filter.try(:fields))
-      # use fully qualified field names
-      Set.new(miq_cols.map { |c| ((c.associations||[]) + [c.column]).compact.join(".") })
-    else
-      Set.new
-    end
+    flds_to_strs_set(display_filter&.fields)
   end
 
   # Convert MiqExpression::Field objects to strings
   def flds_to_strs(flds)
+    # would have preferred to use f.to_s, but that adds the class name and a -name instead of .name
     flds.map { |f| (f.associations + [f.column]).join(".") }
+  end
+
+  def flds_to_strs_set(flds)
+    flds ? Set.new(flds_to_strs(flds) ) : Set.new
   end
 
   # Convert "includes" recursive hash to columns
   # TODO: know when it is a virtual association
+  # TODO: possible that this is a tag
   def includes_to_cols(model, h, associations = [])
     return [] if h.blank?
     h.flat_map do |table, table_hash|
@@ -55,10 +57,5 @@ class MiqReport
       (table_hash["columns"] || []).map { |col| MiqExpression::Field.new(model, next_associations, col) } +
         includes_to_cols(model, table_hash["includes"], next_associations)
     end
-  end
-
-  # Get includes columns from report include
-  def includes_columns
-    Set.new(flds_to_strs(includes_to_cols(db, include)))
   end
 end
