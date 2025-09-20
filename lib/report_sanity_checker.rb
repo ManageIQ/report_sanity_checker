@@ -394,7 +394,7 @@ class ReportSanityChecker
       # Determine virtual attribute type
       va =
         if f.kind_of?(MiqExpression::Tag) # => f.tag?
-          "custom"
+          "tag"
         elsif f.virtual_reflection?
           "join"
         elsif f.virtual_attribute?
