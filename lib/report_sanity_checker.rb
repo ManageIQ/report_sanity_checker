@@ -254,6 +254,7 @@ class ReportSanityChecker
       declared_v_generated_includes = union_hash(includes_declared, includes_generated.deep_merge(include_for_find))
       if declared_v_generated_includes == includes_declared
         puts "", "unneeded 'includes:' block"
+        puts "", "includes: #{includes_declared}"
       else
         puts "", "includes declared: #{includes_declared}"
         puts "", "includes generated: #{includes_generated}"
