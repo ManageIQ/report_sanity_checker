@@ -38,23 +38,23 @@ report_sanity_checker.rb underutilized.yml
 
 ### underutilized.yaml (Vm):
 
-| column                                         | virtual | sql  | sort | hidden    | cond | 
+| column                                         | virtual | sql  | sort | hidden    | cond |
 |:-----------------------------------------------|:--------|:-----|:-----|:----------|:-----|
-| managed.cust_portfolio                         | custom  | ruby | sort |           |      | 
-| managed.cust_owner                             | custom  | ruby |      |           |      | 
-| name                                           |         | sql  |      |           |      | 
-| created_on                                     |         | sql  |      |           |      | 
-| active                                         | attr    | sql  |      |           |      | 
-| cpu_total_cores                                | attr    | sql  |      |           |      | 
-| overallocated_vcpus_pct                        | attr    | ruby |      |           | cond | 
-| cpu_usagemhz_rate_average_max_over_time_period | attr    | sql  |      |           |      | 
-| mem_cpu                                        | attr    | sql  |      |           |      | 
-| overallocated_mem_pct                          | attr    | ruby |      |           | cond | 
-| derived_memory_used_max_over_time_period       | attr    | sql  |      |           |      | 
-| allocated_disk_storage                         | attr    | sql  |      |           |      | 
-| used_disk_storage                              | attr    | sql  |      |           |      | 
-| v_pct_free_disk_space                          | attr    | sql  |      |           | cond | 
-| v_pct_used_disk_space                          | attr    | sql  |      |           |      | 
+| managed.cust_portfolio                         | custom  | ruby | sort |           |      |
+| managed.cust_owner                             | custom  | ruby |      |           |      |
+| name                                           |         | sql  |      |           |      |
+| created_on                                     |         | sql  |      |           |      |
+| active                                         | attr    | sql  |      |           |      |
+| cpu_total_cores                                | attr    | sql  |      |           |      |
+| overallocated_vcpus_pct                        | attr    | ruby |      |           | cond |
+| cpu_usagemhz_rate_average_max_over_time_period | attr    | sql  |      |           |      |
+| mem_cpu                                        | attr    | sql  |      |           |      |
+| overallocated_mem_pct                          | attr    | ruby |      |           | cond |
+| derived_memory_used_max_over_time_period       | attr    | sql  |      |           |      |
+| allocated_disk_storage                         | attr    | sql  |      |           |      |
+| used_disk_storage                              | attr    | sql  |      |           |      |
+| v_pct_free_disk_space                          | attr    | sql  |      |           | cond |
+| v_pct_used_disk_space                          | attr    | sql  |      |           |      |
 
 
 This tells us a few things:
