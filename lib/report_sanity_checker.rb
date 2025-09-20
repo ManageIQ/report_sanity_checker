@@ -190,22 +190,26 @@ class ReportSanityChecker
   end
 
   def print_details(rpt)
-    # fields used for find (mostly reports)
+    #
+    # includes columns
+    # comprised of (include || invent_report_include) + include_for_find
+    # We pass tags to scope.includes()
+
+    # fields used for find (mostly reports) - format: ActiveRecord hash
     include_for_find = rpt.include_for_find || {}
-    # hash representing columns to include
-    includes_cols = rpt.includes_columns
 
     includes_available = rpt.include.present?
-    # what includes are in the report file (and col's virtual attributes)
+    # declared includes format: ar hash
     includes_declared  = rpt.include_as_hash
-    # what includes would be invented from col_sort
+    # invented includes from col_order and sortby format: AR hash
     includes_generated = rpt.invent_includes
-    # what includes would be used by the sort (via :include or :col_sort) + include_for_find merged in)
+    # final includes used by the report AR hash
     full_includes_tbls = rpt.get_include_for_find
     # full_includes without include_for_find merged in
     includes_tbls = includes_available ? includes_declared : includes_generated
 
-    # Get condition and display filter columns
+    # includes, conditional, and display filter columns format: Array[model.column]
+    includes_cols = rpt.includes_columns
     cond_cols = rpt.condition_columns
     display_cols = rpt.display_filter_columns
 
@@ -220,58 +224,67 @@ class ReportSanityChecker
     # Add columns to the table
     print_cols_to_table(tbl, rpt, rpt.col_order, "hidden", includes_cols, cond_cols, display_cols)
 
-    # cols brought back in sql but not displayed (present in col_order)
+    # temp variable representing the columns in the report from the primary model (not virtual attributes)
+    # In most cases, rpt_cols + includes_cols == col_order.
+    # If cols is not in the report, it is derived from from col_order
+    # Would like to drop this field and enhance virtual_attributes to bring back everything necessary.
+    # Still needed for some ui logic
+    rpt_cols = Set.new(rpt.cols)
+
+    # cols brought back in sql but not displayed
     # they may be used by custom ui logic or a ruby virtual attribute
-    # typically this field is unneeded and can be removed
-    sql_only = Set.new(rpt.cols) - rpt.col_order
+    # typically cols not needed and can be removed. [Find a way to get this logic into uses or virtual_attributes]
+    sql_only = rpt_cols - rpt.col_order
     print_cols_to_table(tbl, rpt, sql_only, "sql only", includes_cols, cond_cols, display_cols)
 
-    # cols brought back via includes, but not displayed (present in col_order)
+    # cols brought back via includes, but not displayed
     # the field may be used by custom ui logic or a ruby virtual attribute
     # do note, this was based upon the assumption that all includes could be derived from column names
     # this was rolled back - so this may not be completely relevant
     include_only = includes_cols - rpt.col_order
     print_cols_to_table(tbl, rpt, include_only, "include", includes_cols, cond_cols, display_cols)
 
-    # cols in in_sort, but not defined (and not displayed)
-    # Pretty sure the ui ignores this column
-    # TODO: not sure what we should highlight here
-    sort_only = Set.new(Array.wrap(rpt.sortby)) - rpt.col_order - includes_cols - Set.new(rpt.cols)
+    # cols in sort but not displayed
+    sort_only = Set.new(Array.wrap(rpt.sortby)) - rpt.col_order - includes_cols - rpt_cols
     print_cols_to_table(tbl, rpt, sort_only, "sort only", includes_cols, cond_cols, display_cols)
 
-    # for these: need to convert reports to using Field vs target...
-    cond_only = cond_cols - rpt.col_order - includes_cols - Set.new(rpt.cols)
+    # cols in condition but not displayed
+    cond_only = cond_cols - rpt.col_order - includes_cols - rpt_cols
     print_cols_to_table(tbl, rpt, cond_only, "cond only", includes_cols, cond_cols, display_cols)
 
     tbl.print_all
 
+    # would like suggestion to drop cols, but no way to know if it was generated or specified in report.yaml
+
     # see https://github.com/ManageIQ/manageiq/pull/13675
     # see last message of https://github.com/ManageIQ/manageiq/pull/13675 (include changes were reverted)
     if includes_available
-      puts "", "includes", "=========", ""
+      puts "", "includes", "========="
       # include_for_find can make up for missing entries in includes_declared - merging it
-      sm_includes = union_hash(includes_declared, includes_generated)
+      # TODO: remove custom logic here - already in rpt object, maybe get_includes vs generated?
       declared_v_generated_includes = union_hash(includes_declared, includes_generated.deep_merge(include_for_find))
       if declared_v_generated_includes == includes_declared
-        puts "", "unneeded 'includes:' block"
-        puts "", "includes: #{includes_declared}"
+        puts "unneeded 'includes:' block"
+        puts "includes: #{includes_declared}"
       else
-        puts "", "includes declared: #{includes_declared}"
-        puts "", "includes generated: #{includes_generated}"
+        puts "includes declared: #{includes_declared}"
+        puts "includes generated: #{includes_generated}"
       end
+      # these are not needed for the query (may be needed for the screen or ruby attributes)
+      # generator includes this
+      puts "", "extra includes: #{include_for_find.inspect}" if include_for_find.present?
     elsif rpt.include
       puts "", "unneeded blank includes block"
     end
 
-    # these are not needed for the query (may be needed for the screen or ruby attributes)
-    # generator includes this
-    puts "", "extra includes: #{include_for_find.inspect}" if include_for_find.present?
+    # fields used for scope.references(). doesn't have tags
+    puts "references: #{rpt.get_include}"
 
-    # these are already generated, not needed to add them
+    # if the include_for_find matches what we will generate, no need to specify
     unneeded_iff = union_hash(includes_tbls, include_for_find)
     puts "", "unneeded includes_for_find: #{unneeded_iff.inspect}" if unneeded_iff.present?
 
-    if full_includes_tbls && !full_includes_tbls.empty? && full_includes_tbls != (includes_declared||includes_generated)
+    if full_includes_tbls&.present? && full_includes_tbls != includes_tbls
       puts "", "includes: #{full_includes_tbls}"
       # invalid entries
       puts "", "includes validity", "================", ""
