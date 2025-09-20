@@ -301,7 +301,7 @@ class ReportSanityChecker
         fmt_fetch = Time.at(counts[:fetch]).utc.strftime("%H:%M:%S")
         puts "", "report ran with #{counts[:count]} rows in #{fmt_all}s. table: #{fmt_table}s, fetch: #{fmt_fetch}s"
       elsif print_sql
-        rslt, _ = _generate_table(rpt, options, print_sql: true)
+        rslt, _ = _timed_generate_table(rpt, options, print_sql: true)
       end
     end
   rescue => e
