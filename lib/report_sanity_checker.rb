@@ -7,7 +7,9 @@ class ReportSanityChecker
   # file and directories to check
   attr_accessor :patterns
   # print out column information for report
-  attr_accessor :column_report
+  attr_accessor :print_columns
+  # print includes information for report
+  attr_accessor :print_includes
   # run each report to ensure it works
   attr_accessor :run_it
   # print sql for each report
@@ -22,7 +24,8 @@ class ReportSanityChecker
   HEADERS_SHOW =   [true,  true,   true, false, true, true,  true]
 
   def initialize
-    @column_report = true
+    @print_columns = true
+    @print_includes = true
     @limit = 1000
   end
 
@@ -32,12 +35,13 @@ class ReportSanityChecker
       opts.version = "0.0.1"
       opts.banner = "Usage: [RAILS_ROOT=x] [PROFILE=true] report_sanity_checker [options] [directory|file]"
       opt(opts, self, ENV) do |o|
-        o.opt(:run_it,    "--run", "Run report")
-        o.opt(:print_sql, "--sql", "Print report sql")
-        o.opt(:limit,     "--limit INTEGER", "-l", "Limit the number of records returned")
-        # o.opt(:columns, "--columns STRING", "-c", "Comma separated list of columns to display")
-        o.opt(:verbose,   "--verbose", "Verbose output")
-        o.opt(nil,      "--help", "-h", "Print this help") { |_| usage(opts) }
+        o.opt(:run_it,         "--run", "Run report")
+        o.opt(:print_sql,      "--sql", "Print report sql")
+        o.opt(:print_columns,  "--[no-]columns", "Print column report (default: true)")
+        o.opt(:print_includes, "--[no-]includes", "Print includes information (default: true)")
+        o.opt(:limit,    "-l", "--limit INTEGER", "Limit the number of records returned")
+        o.opt(:verbose,        "--verbose", "Verbose output")
+        o.opt(nil,  "-h",      "--help", "Print this help") { |_| usage(opts) }
       end
     end
 
@@ -95,27 +99,22 @@ class ReportSanityChecker
   def check_report(filename)
     rpt = parse_file(filename)
 
-    if column_report
-      if filename.kind_of?(MiqReport)
-        # No header for MiqReport objects
-      else
-        name = filename
-        name = "#{name} (#{rpt.db})" if rpt.db != guess_class(filename)
+    if filename.kind_of?(MiqReport)
+      # No header for MiqReport objects
+    else
+      name = filename
+      name = "#{name} (#{rpt.db})" if rpt.db != guess_class(filename)
 
-        # filename header (sometimes add in table name)
-        puts "", "#{name}:", ""
-      end
-
-      begin
-        rpt.db_class # ensure this can be run
-      rescue NameError
-        puts "unknown class defined in ':db' field: #{rpt.db}"
-      end
-
-      print_details(rpt)
+      # filename header (sometimes add in table name)
+      puts "", "#{name}:"
     end
 
-    run_report(rpt)
+    begin
+      rpt.db_class # ensure this print_columns be run
+
+      print_details(rpt)
+      run_report(rpt)
+    end
   rescue => e
     puts "error processing #{filename}"
     puts e.message
@@ -195,6 +194,9 @@ class ReportSanityChecker
     # comprised of (include || invent_report_include) + include_for_find
     # We pass tags to scope.includes()
 
+    # need to call before rpt.cols (since that will auto derive it)
+    cols_available = !rpt.cols_available?
+
     # fields used for find (mostly reports) - format: ActiveRecord hash
     include_for_find = rpt.include_for_find || {}
 
@@ -252,7 +254,7 @@ class ReportSanityChecker
     cond_only = cond_cols - rpt.col_order - includes_cols - rpt_cols
     print_cols_to_table(tbl, rpt, cond_only, "cond only", includes_cols, cond_cols, display_cols)
 
-    tbl.print_all
+    tbl.print_all if print_columns
 
     # would like suggestion to drop cols, but no way to know if it was generated or specified in report.yaml
 
