@@ -257,18 +257,26 @@ class ReportSanityChecker
     tbl.print_all if print_columns
 
     # would like suggestion to drop cols, but no way to know if it was generated or specified in report.yaml
+    if cols_available
+      if sql_only.empty?
+        puts "unneeded 'cols:' block"
+      end
+    end
 
     # see https://github.com/ManageIQ/manageiq/pull/13675
     # see last message of https://github.com/ManageIQ/manageiq/pull/13675 (include changes were reverted)
     if includes_available
-      puts "", "includes", "========="
       # include_for_find can make up for missing entries in includes_declared - merging it
       # TODO: remove custom logic here - already in rpt object, maybe get_includes vs generated?
       declared_v_generated_includes = union_hash(includes_declared, includes_generated.deep_merge(include_for_find))
       if declared_v_generated_includes == includes_declared
         puts "unneeded 'includes:' block"
-        puts "includes: #{includes_declared}"
-      else
+        if print_includes
+          puts "", "includes", "========="
+          puts "includes declared: #{includes_declared}"
+        end
+      elsif print_includes
+        puts "", "includes", "========="
         puts "includes declared: #{includes_declared}"
         puts "includes generated: #{includes_generated}"
       end
@@ -280,14 +288,14 @@ class ReportSanityChecker
     end
 
     # fields used for scope.references(). doesn't have tags
-    puts "references: #{rpt.get_include}"
+    # puts "references: #{rpt.get_include}"
 
     # if the include_for_find matches what we will generate, no need to specify
     unneeded_iff = union_hash(includes_tbls, include_for_find)
     puts "", "unneeded includes_for_find: #{unneeded_iff.inspect}" if unneeded_iff.present?
 
     if full_includes_tbls&.present? && full_includes_tbls != includes_tbls
-      puts "", "includes: #{full_includes_tbls}"
+      puts "", "includes: #{full_includes_tbls}" if print_includes
       # invalid entries
       puts "", "includes validity", "================", ""
       trace_includes(klass, full_includes_tbls)

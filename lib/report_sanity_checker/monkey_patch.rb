@@ -32,6 +32,11 @@ class MiqReport
     flds_to_strs_set(includes_to_cols(db, include))
   end
 
+  # must be called before cols is accessed
+  def cols_available?
+    self[:cols].nil?
+  end
+
   # Get display filter columns from report display_filter
   def display_filter_columns
     flds_to_strs_set(display_filter&.fields)
