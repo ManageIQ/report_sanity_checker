@@ -17,7 +17,7 @@ class ReportSanityChecker
   attr_accessor :limit
   attr_accessor :verbose
   # columns to show in column report (not currently used)
-  attr_accessor :columns
+  # attr_accessor :columns
 
   #                 0      1       2     3      4     5      6
   HEADERS      = %w(column virtual sql   src    sort  hidden cond)
@@ -112,8 +112,12 @@ class ReportSanityChecker
     begin
       rpt.db_class # ensure this print_columns be run
 
+      # punting if we don't know the database class
       print_details(rpt)
       run_report(rpt)
+    # NOTE: disabling this helps debug a number of issues
+    rescue NameError
+      puts "unknown class defined in ':db' field: #{rpt.db}"
     end
   rescue => e
     puts "error processing #{filename}"
@@ -198,17 +202,18 @@ class ReportSanityChecker
     cols_available = !rpt.cols_available?
 
     # fields used for find (mostly reports) - format: ActiveRecord hash
-    include_for_find = rpt.include_for_find || {}
+    include_for_find = rpt.include_for_find
 
     includes_available = rpt.include.present?
     # declared includes format: ar hash
-    includes_declared  = rpt.include_as_hash
+    includes_declared  = rpt.include_as_hash # aka rpt.include_as_hash(rpt.include)
     # invented includes from col_order and sortby format: AR hash
     includes_generated = rpt.invent_includes
-    # final includes used by the report AR hash
+    # final includes used by the report AR hash => include_for_find + (includes || includes_generated)
     full_includes_tbls = rpt.get_include_for_find
     # full_includes without include_for_find merged in
-    includes_tbls = includes_available ? includes_declared : includes_generated
+    # includes_available ? includes_declared : includes_generated
+    includes_tbls = rpt.get_include
 
     # includes, conditional, and display filter columns format: Array[model.column]
     includes_cols = rpt.includes_columns
@@ -260,21 +265,41 @@ class ReportSanityChecker
     if cols_available
       if sql_only.empty?
         puts "unneeded 'cols:' block"
+      elsif !print_columns
+        puts "extra cols in cols block: #{sql_only}"
       end
+    end
+
+    # they declared include_for_find, but includes already contained all the includes - so it was unnecessary
+    if include_for_find && (full_includes_tbls == includes_tbls)
+      # there was an include_for_find, yet it didn't modify anything in includes
+      puts "unneeded 'include_for_find:' block"
     end
 
     # see https://github.com/ManageIQ/manageiq/pull/13675
     # see last message of https://github.com/ManageIQ/manageiq/pull/13675 (include changes were reverted)
+
+    # may want to print out problems even if print_includes is missing
     if includes_available
       # include_for_find can make up for missing entries in includes_declared - merging it
-      # TODO: remove custom logic here - already in rpt object, maybe get_includes vs generated?
-      declared_v_generated_includes = union_hash(includes_declared, includes_generated.deep_merge(include_for_find))
-      if declared_v_generated_includes == includes_declared
+      # TODO: remove custom logic here for get_includes vs generated
+      # TODO: also compare include_for_find vs generated
+      declared_v_generated_includes = includes_generated.deep_merge(include_for_find || {})
+      if includes_generated == includes_declared
         puts "unneeded 'includes:' block"
+        if include_for_find && (full_includes_tbls != includes_tbls)
+          # already declared up top if it is not needed.
+          # but if the include is not needed, but we need include_for_find, lets highlight that
+          puts "NEED 'include_for_find:' block"
+        end
         if print_includes
           puts "", "includes", "========="
           puts "includes declared: #{includes_declared}"
+          puts "include_for_find: #{include_for_find}" if include_for_find
         end
+      elsif declared_v_generated_includes == includes_declared
+        # did include_for_find add anything useful?
+        puts ""
       elsif print_includes
         puts "", "includes", "========="
         puts "includes declared: #{includes_declared}"
@@ -284,7 +309,11 @@ class ReportSanityChecker
       # generator includes this
       puts "", "extra includes: #{include_for_find.inspect}" if include_for_find.present?
     elsif rpt.include
-      puts "", "unneeded blank includes block"
+      puts "", "unneeded includes block (was empty)"
+    # elsif print_includes
+    #   # not sure if we want to print this, or be non-verbose (so we can scan a bunch of them)
+    #   puts "", "no includes block defined"
+    #   puts "includes generated: #{includes_generated}"
     end
 
     # fields used for scope.references(). doesn't have tags
@@ -296,10 +325,10 @@ class ReportSanityChecker
 
     if full_includes_tbls&.present? && full_includes_tbls != includes_tbls
       puts "", "includes: #{full_includes_tbls}" if print_includes
-      # invalid entries
       puts "", "includes validity", "================", ""
       trace_includes(klass, full_includes_tbls)
     end
+  # NOTE: remove when debugging this code
   rescue NameError => e
     puts "not able to fetch class: #{e.message}"
   end
